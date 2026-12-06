@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1050" height="630" viewBox="0 0 1050 630" font-family="DejaVu Sans, Arial, sans-serif">
+<rect width="100%" height="100%" fill="white"/>
+<defs><clipPath id="plot"><rect x="115" y="62" width="905" height="473"/></clipPath></defs>
+<line x1="168.071" y1="62" x2="168.071" y2="535" stroke="#e6e6e6" stroke-width="1.2"/>
+<text x="168.071" y="565" font-size="24" fill="#666666" text-anchor="middle">30</text>
+<line x1="369.836" y1="62" x2="369.836" y2="535" stroke="#e6e6e6" stroke-width="1.2"/>
+<text x="369.836" y="565" font-size="24" fill="#666666" text-anchor="middle">60</text>
+<line x1="571.6" y1="62" x2="571.6" y2="535" stroke="#e6e6e6" stroke-width="1.2"/>
+<text x="571.6" y="565" font-size="24" fill="#666666" text-anchor="middle">120</text>
+<line x1="773.365" y1="62" x2="773.365" y2="535" stroke="#e6e6e6" stroke-width="1.2"/>
+<text x="773.365" y="565" font-size="24" fill="#666666" text-anchor="middle">240</text>
+<line x1="975.129" y1="62" x2="975.129" y2="535" stroke="#e6e6e6" stroke-width="1.2"/>
+<text x="975.129" y="565" font-size="24" fill="#666666" text-anchor="middle">480</text>
+<line x1="115" y1="495.305" x2="1020" y2="495.305" stroke="#e6e6e6" stroke-width="1.2"/>
+<text x="105" y="503.305" font-size="24" fill="#666666" text-anchor="end">0,5</text>
+<line x1="115" y1="395.048" x2="1020" y2="395.048" stroke="#e6e6e6" stroke-width="1.2"/>
+<text x="105" y="403.048" font-size="24" fill="#666666" text-anchor="end">1</text>
+<line x1="115" y1="294.79" x2="1020" y2="294.79" stroke="#e6e6e6" stroke-width="1.2"/>
+<text x="105" y="302.79" font-size="24" fill="#666666" text-anchor="end">2</text>
+<line x1="115" y1="194.533" x2="1020" y2="194.533" stroke="#e6e6e6" stroke-width="1.2"/>
+<text x="105" y="202.533" font-size="24" fill="#666666" text-anchor="end">4</text>
+<line x1="115" y1="94.2757" x2="1020" y2="94.2757" stroke="#e6e6e6" stroke-width="1.2"/>
+<text x="105" y="102.276" font-size="24" fill="#666666" text-anchor="end">8</text>
+<line x1="115" y1="62" x2="115" y2="535" stroke="#999999" stroke-width="1.5"/>
+<line x1="115" y1="535" x2="1020" y2="535" stroke="#999999" stroke-width="1.5"/>
+<g clip-path="url(#plot)">
+<polyline fill="none" stroke="#257de0" stroke-width="3.5" stroke-linejoin="round" points="168.071,101.379 369.836,205.473 571.6,307.367 773.365,408.388 975.129,509.014 "/>
+<circle cx="168.071" cy="101.379" r="9" fill="#257de0"/>
+<circle cx="369.836" cy="205.473" r="9" fill="#257de0"/>
+<circle cx="571.6" cy="307.367" r="9" fill="#257de0"/>
+<circle cx="773.365" cy="408.388" r="9" fill="#257de0"/>
+<circle cx="975.129" cy="509.014" r="9" fill="#257de0"/>
+<polyline fill="none" stroke="#f47230" stroke-width="3.5" stroke-linejoin="round" points="168.071,119.317 369.836,215.478 571.6,312.833 773.365,411.279 975.129,510.506 "/>
+<circle cx="168.071" cy="119.317" r="9" fill="#f47230"/>
+<circle cx="369.836" cy="215.478" r="9" fill="#f47230"/>
+<circle cx="571.6" cy="312.833" r="9" fill="#f47230"/>
+<circle cx="773.365" cy="411.279" r="9" fill="#f47230"/>
+<circle cx="975.129" cy="510.506" r="9" fill="#f47230"/>
+</g>
+<text x="115" y="42" font-size="29" fill="#191919" text-anchor="start">Растяжение силой F = 5 Н: Δh ∝ 1/k</text>
+<text x="567.5" y="616" font-size="26" fill="#191919" text-anchor="middle">жёсткость пружин k, Н/м</text>
+<text transform="translate(30,298.5) rotate(-90)" font-size="26" fill="#191919" text-anchor="middle">удлинение Δh, мм</text>
+<line x1="620" y1="88" x2="670" y2="88" stroke="#257de0" stroke-width="4"/>
+<circle cx="645" cy="88" r="9" fill="#257de0"/>
+<text x="684" y="97" font-size="24" fill="#191919" text-anchor="start">без сохранения объёма</text>
+<line x1="620" y1="126" x2="670" y2="126" stroke="#f47230" stroke-width="4"/>
+<circle cx="645" cy="126" r="9" fill="#f47230"/>
+<text x="684" y="135" font-size="24" fill="#191919" text-anchor="start">с сохранением объёма</text>
+</svg>

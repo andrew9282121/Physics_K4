@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1050" height="630" viewBox="0 0 1050 630" font-family="DejaVu Sans, Arial, sans-serif">
+<rect width="100%" height="100%" fill="white"/>
+<defs><clipPath id="plot"><rect x="115" y="62" width="905" height="473"/></clipPath></defs>
+<line x1="177.738" y1="62" x2="177.738" y2="535" stroke="#e6e6e6" stroke-width="1.2"/>
+<text x="177.738" y="565" font-size="24" fill="#666666" text-anchor="middle">60</text>
+<line x1="567.5" y1="62" x2="567.5" y2="535" stroke="#e6e6e6" stroke-width="1.2"/>
+<text x="567.5" y="565" font-size="24" fill="#666666" text-anchor="middle">240</text>
+<line x1="957.262" y1="62" x2="957.262" y2="535" stroke="#e6e6e6" stroke-width="1.2"/>
+<text x="957.262" y="565" font-size="24" fill="#666666" text-anchor="middle">960</text>
+<line x1="115" y1="486.914" x2="1020" y2="486.914" stroke="#e6e6e6" stroke-width="1.2"/>
+<text x="105" y="494.914" font-size="24" fill="#666666" text-anchor="end">0,2</text>
+<line x1="115" y1="384.634" x2="1020" y2="384.634" stroke="#e6e6e6" stroke-width="1.2"/>
+<text x="105" y="392.634" font-size="24" fill="#666666" text-anchor="end">0,5</text>
+<line x1="115" y1="307.263" x2="1020" y2="307.263" stroke="#e6e6e6" stroke-width="1.2"/>
+<text x="105" y="315.263" font-size="24" fill="#666666" text-anchor="end">1</text>
+<line x1="115" y1="229.891" x2="1020" y2="229.891" stroke="#e6e6e6" stroke-width="1.2"/>
+<text x="105" y="237.891" font-size="24" fill="#666666" text-anchor="end">2</text>
+<line x1="115" y1="152.519" x2="1020" y2="152.519" stroke="#e6e6e6" stroke-width="1.2"/>
+<text x="105" y="160.519" font-size="24" fill="#666666" text-anchor="end">4</text>
+<line x1="115" y1="62" x2="115" y2="535" stroke="#999999" stroke-width="1.5"/>
+<line x1="115" y1="535" x2="1020" y2="535" stroke="#999999" stroke-width="1.5"/>
+<g clip-path="url(#plot)">
+<polyline fill="none" stroke="#257de0" stroke-width="3.5" stroke-linejoin="round" points="177.738,142.59 567.5,219.906 957.262,297.222 "/>
+<circle cx="177.738" cy="142.59" r="9" fill="#257de0"/>
+<circle cx="567.5" cy="219.906" r="9" fill="#257de0"/>
+<circle cx="957.262" cy="297.222" r="9" fill="#257de0"/>
+<polyline fill="none" stroke="#f47230" stroke-width="3.5" stroke-linejoin="round" points="177.738,195.309 567.5,272.68 957.262,350.052 "/>
+<circle cx="177.738" cy="195.309" r="9" fill="#f47230"/>
+<circle cx="567.5" cy="272.68" r="9" fill="#f47230"/>
+<circle cx="957.262" cy="350.052" r="9" fill="#f47230"/>
+<polyline fill="none" stroke="#00b894" stroke-width="3.5" stroke-linejoin="round" points="177.738,357.357 567.5,426.082 957.262,511.989 "/>
+<circle cx="177.738" cy="357.357" r="9" fill="#00b894"/>
+<circle cx="567.5" cy="426.082" r="9" fill="#00b894"/>
+<circle cx="957.262" cy="511.989" r="9" fill="#00b894"/>
+</g>
+<text x="115" y="42" font-size="29" fill="#191919" text-anchor="start">Граница устойчивости: Δt_кр ∝ 1/√k</text>
+<text x="567.5" y="616" font-size="26" fill="#191919" text-anchor="middle">k, Н/м</text>
+<text transform="translate(30,298.5) rotate(-90)" font-size="26" fill="#191919" text-anchor="middle">критический шаг Δt, мс</text>
+<line x1="620" y1="88" x2="670" y2="88" stroke="#257de0" stroke-width="4"/>
+<circle cx="645" cy="88" r="9" fill="#257de0"/>
+<text x="684" y="97" font-size="24" fill="#191919" text-anchor="start">полуявный Эйлер (опыт)</text>
+<line x1="620" y1="126" x2="670" y2="126" stroke="#f47230" stroke-width="4"/>
+<circle cx="645" cy="126" r="9" fill="#f47230"/>
+<text x="684" y="135" font-size="24" fill="#191919" text-anchor="start">оценка 2/ω_max</text>
+<line x1="620" y1="164" x2="670" y2="164" stroke="#00b894" stroke-width="4"/>
+<circle cx="645" cy="164" r="9" fill="#00b894"/>
+<text x="684" y="173" font-size="24" fill="#191919" text-anchor="start">явный Эйлер (опыт)</text>
+</svg>

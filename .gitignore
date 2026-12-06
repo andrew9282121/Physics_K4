@@ -1,0 +1,8 @@
+build/
+out/
+.vs/
+*.user
+results/
+jelly_log_*.csv
+screenshot_*.png
+CMakeSettings.json
