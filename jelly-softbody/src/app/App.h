@@ -67,6 +67,8 @@ private:
     bool pull_ = false;
     double pullForce_ = cfg::kDefaultPullForce;
     double heightBeforePull_ = 0.0;
+    double sphereMass_ = cfg::kDefaultSphereMass;  // кг, для сцены с шаром
+    double sphereOffset_ = 0.0;                    // м
     int lastSubsteps_ = 0;
     float fps_ = 0.f;
 

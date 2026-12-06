@@ -1,5 +1,5 @@
 // experiments.cpp: численные эксперименты для отчёта (без графики).
-// Запуск: jelly_experiments [stretch|stability|drop|wobble|energy]
+// Запуск: jelly_experiments [stretch|stability|drop|wobble|energy|sphere|self]
 //         без аргумента - все опыты; таблицы в консоль + CSV в папку results/
 //
 //  1. Растяжение: при одинаковой силе более жёсткое тело деформируется меньше.
@@ -7,6 +7,8 @@
 //  3. Падение с высоты: скорость удара, сжатие, влияние Δt и k.
 //  4. Колебания после толчка: период, логарифмический декремент, сравнение с теорией.
 //  5. Энергия: полуявный vs явный Эйлер; затухание при разных ζ.
+//  6. Шар падает на желе: скорость удара, проникание, энергия.
+//  7. Самостолкновения: мягкое желе с ними и без них.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -369,6 +371,163 @@ void experimentIntegrators() {
     }
 }
 
+struct SphereResult {
+    double impactSpeed = 0;     // скорость шара в момент касания желе, м/с
+    double fallHeight = 0;      // сколько шар пролетел до касания, м (верх желе успевает просесть)
+    double maxPenetration = 0;  // наибольшее проникновение точки в шар, мм
+    double maxSink = 0;         // наибольшая глубина вмятины, мм
+    double restSink = 0;        // вмятина в конце, мм
+    double bounce = 0;          // высота отскока шара после удара, мм
+    int maxContacts = 0;        // наибольшее число точек на шаре
+    bool onJelly = false;       // шар в конце лежит на желе
+    double minVolume = 1;
+    double maxEnergyRise = 0;   // наибольший рост полной энергии за шаг, Дж (должен быть 0)
+    bool exploded = false;
+};
+
+SphereResult simulateSphere(double mass, double offset, double k, std::ofstream* series) {
+    Simulation sim;
+    sim.params() = PhysicsParams();
+    sim.params().stiffness = k;
+    sim.setSphereMass(mass);
+    sim.setSphereOffset(offset);
+    sim.reset(Scene::Sphere);
+    const double jellyTop = sim.platform().position().y + cfg::kCubeSize;
+    const double R = cfg::kSphereRadius;
+    SphereResult r;
+    bool touched = false, rising = false;
+    double lowest = 1e9;
+    const double startY = sim.spherePos().y;
+    double prevEnergy = 1e9;
+    const int steps = static_cast<int>(std::round(3.0 / sim.params().timeStep));
+    for (int i = 0; i < steps && !sim.exploded(); ++i) {
+        const double vBefore = sim.sphereVel().length();
+        sim.step();
+        const Diagnostics d = sim.diagnostics();
+        const double sink = jellyTop - (sim.spherePos().y - R);
+        if (!touched && d.sphereContacts > 0) {
+            touched = true;
+            r.impactSpeed = vBefore;
+            r.fallHeight = startY - sim.spherePos().y;
+        }
+        if (touched) {
+            r.maxSink = std::max(r.maxSink, sink);
+            lowest = std::min(lowest, sim.spherePos().y);
+            if (sim.sphereVel().y > 0) rising = true;
+            if (rising && i * sim.params().timeStep < 1.0) {
+                r.bounce = std::max(r.bounce, sim.spherePos().y - lowest);
+            }
+        }
+        const double energy = d.kinetic + d.elastic + d.gravity;
+        r.maxEnergyRise = std::max(r.maxEnergyRise, energy - prevEnergy);
+        prevEnergy = energy;
+        r.maxContacts = std::max(r.maxContacts, d.sphereContacts);
+        r.minVolume = std::min(r.minVolume, d.volumeRatio);
+        if (series && i % 10 == 0) {
+            *series << d.time << ',' << sim.spherePos().y << ',' << sim.sphereVel().y << ','
+                    << d.sphereContacts << ',' << d.kinetic << ',' << d.kinetic + d.elastic + d.gravity
+                    << '\n';
+        }
+    }
+    const Diagnostics d = sim.diagnostics();
+    r.restSink = (jellyTop - (sim.spherePos().y - R)) * 1000;
+    r.maxSink *= 1000;
+    r.bounce *= 1000;
+    r.onJelly = d.sphereContacts > 0;
+    r.maxPenetration = sim.maxSpherePenetration() * 1000.0;
+    r.exploded = sim.exploded();
+    return r;
+}
+
+void experimentSphere() {
+    const double h = cfg::kSphereDropGap;
+    std::printf("\n=== 6. Шар R = %.0f мм падает на желе с высоты %.2f м ===\n",
+                cfg::kSphereRadius * 1000, h);
+    std::printf("Теория: v = √(2gh), h - сколько шар реально пролетел (верх желе успевает просесть)\n");
+    std::ofstream series("results/sphere_series.csv");
+    series << "t,ball_y,ball_vy,contacts,E_kin,E_total\n";
+    std::ofstream csv("results/sphere.csv");
+    csv << "mass,offset_mm,k,impact_v,max_sink_mm,rest_sink_mm,bounce_mm,max_penetration_mm,"
+           "max_contacts,on_jelly,min_volume_pct,exploded\n";
+    auto print = [&](double m, double off, double k, const SphereResult& r) {
+        std::printf("m=%.2fкг смещ=%3.0fмм k=%4.0f  h=%.1fмм v_уд=%.3f (теория %.3f)  вмятина: макс %5.1f, в конце %4.1fмм"
+                    "  отскок=%4.1fмм  проникание=%.2fмм  точек на шаре ≤%2d  %s%s\n",
+                    m, off * 1000, k, r.fallHeight * 1000, r.impactSpeed,
+                    std::sqrt(2 * cfg::kGravity * r.fallHeight), r.maxSink, r.restSink, r.bounce,
+                    r.maxPenetration, r.maxContacts, r.onJelly ? "лежит на желе" : "скатился",
+                    r.exploded ? "  РАЗЛЁТ!" : "");
+        csv << m << ',' << off * 1000 << ',' << k << ',' << r.impactSpeed << ',' << r.maxSink << ','
+            << r.restSink << ',' << r.bounce << ',' << r.maxPenetration << ',' << r.maxContacts << ','
+            << r.onJelly << ',' << r.minVolume * 100 << ',' << r.exploded << '\n';
+    };
+    const double m0 = cfg::kDefaultSphereMass, k0 = cfg::kDefaultStiffness;
+    const SphereResult base = simulateSphere(m0, 0.0, k0, &series);
+    print(m0, 0.0, k0, base);
+    std::printf("   полная энергия за 3 с ни на одном шаге не выросла: %s (макс. рост %.1e Дж)\n",
+                base.maxEnergyRise <= 1e-9 ? "да" : "НЕТ", base.maxEnergyRise);
+    std::printf("-- влияние массы шара:\n");
+    for (double m : {0.1, 0.5}) print(m, 0.0, k0, simulateSphere(m, 0.0, k0, nullptr));
+    std::printf("-- влияние жёсткости желе:\n");
+    for (double k : {30.0, 150.0, 400.0}) print(m0, 0.0, k, simulateSphere(m0, 0.0, k, nullptr));
+    std::printf("-- шар падает ближе к краю:\n");
+    for (double off : {0.015, 0.03}) print(m0, off, k0, simulateSphere(m0, off, k0, nullptr));
+}
+
+// Наименьшее расстояние между точками, не связанными пружиной (перебор всех пар).
+double minUnconnectedGap(const Simulation& sim) {
+    const auto& nodes = sim.body().nodes();
+    const std::size_t n = nodes.size();
+    std::vector<char> linked(n * n, 0);
+    for (const Spring& s : sim.body().springs()) linked[s.a * n + s.b] = linked[s.b * n + s.a] = 1;
+    double best = 1e9;
+    for (std::size_t a = 0; a < n; ++a)
+        for (std::size_t b = a + 1; b < n; ++b)
+            if (!linked[a * n + b]) best = std::min(best, (nodes[a].x - nodes[b].x).length());
+    return best;
+}
+
+void experimentSelfCollision() {
+    std::printf("\n=== 7. Самостолкновения (r = %.0f мм), 3 с симуляции ===\n",
+                cfg::kSelfCollisionRadius * 1000);
+    std::ofstream csv("results/self_collision.csv");
+    csv << "case,k,volume,ball_kg,self,min_gap_mm,min_volume_pct,contacts,exploded\n";
+    struct Case { const char* name; Scene scene; double k; bool volume; double ball; };
+    const Case cases[] = {
+        {"падение, k=60", Scene::Drop, 60, true, 0.0},
+        {"падение, k=10", Scene::Drop, 10, true, 0.0},
+        {"падение, k=10, без давления", Scene::Drop, 10, false, 0.0},
+        {"шар 0,5 кг, k=10", Scene::Sphere, 10, true, 0.5},
+    };
+    std::printf("%-30s %-5s %12s %8s %10s\n", "опыт", "самост", "мин. зазор,мм", "V_min,%", "срабатываний");
+    for (const Case& c : cases) {
+        for (bool self : {false, true}) {
+            Simulation sim;
+            sim.params() = PhysicsParams();
+            sim.params().stiffness = c.k;
+            sim.params().volumePreservation = c.volume;
+            sim.params().selfCollision = self;
+            if (c.ball > 0) sim.setSphereMass(c.ball);
+            sim.reset(c.scene);
+            double gap = 1e9, vmin = 1e9;
+            const int steps = static_cast<int>(std::round(3.0 / sim.params().timeStep));
+            for (int i = 0; i < steps && !sim.exploded(); ++i) {
+                sim.step();
+                if (i % 10 == 0) {
+                    gap = std::min(gap, minUnconnectedGap(sim));
+                    vmin = std::min(vmin, sim.diagnostics().volumeRatio);
+                }
+            }
+            std::printf("%-30s %-5s %12.1f %8.0f %10d%s\n", c.name, self ? "вкл" : "выкл", gap * 1000,
+                        vmin * 100, sim.totalSelfContacts(), sim.exploded() ? "  РАЗЛЁТ!" : "");
+            csv << c.name << ',' << c.k << ',' << c.volume << ',' << c.ball << ',' << self << ','
+                << gap * 1000 << ',' << vmin * 100 << ',' << sim.totalSelfContacts() << ','
+                << sim.exploded() << '\n';
+        }
+    }
+    std::printf("Без самостолкновений точки разных слоёв проходят друг сквозь друга (зазор ≈ 0),\n"
+                "мягкое желе без давления выворачивается наизнанку (объём ≤ 0).\n");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -386,6 +545,8 @@ int main(int argc, char** argv) {
     if (only.empty() || only == "drop") experimentDrop();
     if (only.empty() || only == "wobble") experimentWobble();
     if (only.empty() || only == "energy") experimentIntegrators();
+    if (only.empty() || only == "sphere") experimentSphere();
+    if (only.empty() || only == "self") experimentSelfCollision();
     std::printf("\nCSV сохранены в папку results/\n");
     return 0;
 }

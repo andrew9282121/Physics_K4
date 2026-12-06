@@ -10,7 +10,8 @@
 enum class Scene {
     Plate,    // 1. Желе на тарелке: толчки, подброс, вибрация
     Drop,     // 2. Падение с высоты на тарелку
-    Stretch   // 3. Нижний слой закреплён, к верхнему приложена сила
+    Stretch,  // 3. Нижний слой закреплён, к верхнему приложена сила
+    Sphere    // 4. Твёрдый шар падает на желе, стоящее на тарелке
 };
 
 // Величины, которые выводятся на экран и в CSV.
@@ -27,6 +28,10 @@ struct Diagnostics {
     double omegaMax = 0.0;       // оценка максимальной собственной частоты, рад/с
     double stabilityNumber = 0.0;  // ω_max·Δt (устойчиво при < 2)
     int pinnedCount = 0;
+    int sphereContacts = 0;      // сколько точек сейчас касаются шара
+    int selfContacts = 0;        // сколько пар точек сейчас столкнулись друг с другом
+    double sphereSpeed = 0.0;    // м/с
+    double sphereGap = 0.0;      // от низа шара до тарелки, м
     bool exploded = false;
 };
 
@@ -48,6 +53,21 @@ public:
     // Направление силы растяжения (по умолчанию вверх; вбок - для опыта на сдвиг).
     void setPullDirection(const Vec3& dir) { pullDir_ = dir.normalized(); }
     bool pullActive() const { return pullActive_; }
+
+    // Шар: есть только в сцене Sphere.
+    bool hasSphere() const { return scene_ == Scene::Sphere; }
+    const Vec3& spherePos() const { return spherePos_; }
+    const Vec3& sphereVel() const { return sphereVel_; }
+    double sphereRadius() const { return cfg::kSphereRadius; }
+    // Масса и смещение по X применяются при следующем reset.
+    void setSphereMass(double m) { sphereMass_ = m; }
+    double sphereMass() const { return sphereMass_; }
+    void setSphereOffset(double dx) { sphereOffset_ = dx; }
+    double sphereOffset() const { return sphereOffset_; }
+    // Наибольшее проникновение точки в шар с последнего reset, м (проверка контакта).
+    double maxSpherePenetration() const { return maxSpherePenetration_; }
+    // Сколько раз срабатывали самостолкновения с последнего reset.
+    int totalSelfContacts() const { return totalSelfContacts_; }
 
     // Захват мышью: «щипок» группы точек вокруг узла nodeIndex.
     void beginGrab(int nodeIndex, const Vec3& target);
@@ -75,6 +95,11 @@ private:
     void integrate(double dt);
     void applyPins();
     void handleContacts();
+    void handleSphereContacts();
+    void handleSelfCollisions();
+    bool connected(int a, int b) const { return connected_[a * body_.nodes().size() + b] != 0; }
+    // Контакт точки с поверхностью (нормаль n, скорость поверхности surfaceVel).
+    void resolveContact(Node& node, const Vec3& n, const Vec3& surfaceVel) const;
     void updateAdhesion();
     double springDamping(const Spring& s) const;
 
@@ -90,6 +115,17 @@ private:
     bool pullActive_ = false;
     double pullForce_ = cfg::kDefaultPullForce;
     Vec3 pullDir_{0.0, 1.0, 0.0};
+
+    // Самостолкновения: таблица «связаны пружиной» и пространственный хеш.
+    std::vector<unsigned char> connected_;
+    std::vector<int> hashHead_, hashNext_, visitStamp_;
+    int selfContacts_ = 0;
+    int totalSelfContacts_ = 0;  // сумма за всё время с reset (для опытов)
+
+    Vec3 spherePos_, sphereVel_;
+    double sphereMass_ = cfg::kDefaultSphereMass;
+    double sphereOffset_ = 0.0;
+    double maxSpherePenetration_ = 0.0;
 
     int grabNode_ = -1;
     Vec3 grabTarget_;

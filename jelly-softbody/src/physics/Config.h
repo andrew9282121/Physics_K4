@@ -45,6 +45,21 @@ constexpr double kDefaultVibrationHz = 6.0;    // Гц
 constexpr double kRestitution = 0.0;   // e: точки не отскакивают сами (отскок даёт упругость тела)
 constexpr double kAdhesionMaxForce = 1.5;   // сила отрыва прилипшей точки от тарелки, Н
 
+// Шар (усложнение «столкновение со сферой»): твёрдый шар падает на желе.
+// Шар не вращается; импульс между ним и точками желе передаётся в обе стороны.
+constexpr double kSphereRadius = 0.03;        // R, м
+constexpr double kDefaultSphereMass = 0.3;    // m_ш, кг (стеклянный шар такого размера)
+constexpr double kMinSphereMass = 0.05;
+constexpr double kMaxSphereMass = 0.5;     // тяжелее шар продавливает сетку 6×6×6 насквозь
+constexpr double kSphereSkin = 0.002;         // запас, чтобы грани желе между точками не входили в шар, м
+constexpr double kMaxSphereOffset = 0.05;     // смещение шара от центра желе по X, м
+constexpr double kSphereDropGap = 0.12;       // от низа шара до верха желе при старте, м
+
+// Самостолкновения: две точки, не связанные пружиной, не подходят ближе r.
+// В покое такие точки отстоят минимум на √5 шага решётки (45 мм), так что в покое сила не действует.
+constexpr double kSelfCollisionRadius = 0.012;  // r, м (0,6 шага решётки)
+constexpr int    kSelfHashSize = 1024;          // корзин в пространственном хеше
+
 // Сцены
 constexpr double kDropHeight = 0.30;         // высота нижней грани при падении, м
 constexpr double kDefaultPullForce = 5.0;    // сила растяжения, Н
@@ -77,5 +92,6 @@ struct PhysicsParams {
     double airDrag = cfg::kDefaultAirDrag;
     bool   volumePreservation = true;
     bool   adhesion = true;            // нижний слой «прилип» к тарелке
+    bool   selfCollision = true;       // точки желе не проходят друг сквозь друга
     Integrator integrator = Integrator::SemiImplicitEuler;
 };

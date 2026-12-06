@@ -101,6 +101,8 @@ void App::buildUi() {
                   [this] { return sim_.scene() == Scene::Drop; });
     panel_.button(text(u8"3. Растяжение силой"), [this] { setScene(Scene::Stretch); },
                   [this] { return sim_.scene() == Scene::Stretch; });
+    panel_.button(text(u8"4. Шар падает на желе"), [this] { setScene(Scene::Sphere); },
+                  [this] { return sim_.scene() == Scene::Sphere; });
 
     panel_.header(u8"ДЕЙСТВИЯ");
     if (scene == Scene::Plate) {
@@ -118,6 +120,16 @@ void App::buildUi() {
                       [this] { sim_.setVibration(vibration_, vibrationHz_); });
     } else if (scene == Scene::Drop) {
         panel_.button(text(u8"Бросить ещё раз"), [this] { setScene(Scene::Drop); });
+    } else if (scene == Scene::Sphere) {
+        panel_.button(text(u8"Бросить шар ещё раз"), [this] { setScene(Scene::Sphere); });
+        panel_.buttonRow({{text(u8"← Толчок"), [this] { sim_.jolt(-1); }},
+                          {text(u8"Толчок →"), [this] { sim_.jolt(+1); }}});
+        panel_.slider(&sphereMass_, cfg::kMinSphereMass, cfg::kMaxSphereMass, false,
+                      [](double v) { return u8"Масса шара m = " + num(v, 2) + u8" кг"; },
+                      [this] { sim_.setSphereMass(sphereMass_); });
+        panel_.slider(&sphereOffset_, -cfg::kMaxSphereOffset, cfg::kMaxSphereOffset, false,
+                      [](double v) { return u8"Смещение шара = " + num(v * 1000.0, 0) + u8" мм"; },
+                      [this] { sim_.setSphereOffset(sphereOffset_); });
     } else {
         panel_.button(Fn([this] { return std::string(pull_ ? u8"Сила F: приложена" : u8"Приложить силу F ↑"); }),
                       [this] {
@@ -151,6 +163,7 @@ void App::buildUi() {
                   [](double v) { return u8"Упругость объёма K_V = " + num(v, 0) + u8" Па"; });
     panel_.checkbox(u8"Сохранять объём (давление)", &p.volumePreservation);
     if (scene != Scene::Stretch) panel_.checkbox(u8"Прилипание к тарелке", &p.adhesion);
+    panel_.checkbox(u8"Самостолкновения точек", &p.selfCollision);
     panel_.checkbox(u8"Явный Эйлер (для сравнения)", &explicitEuler_, [this] {
         sim_.params().integrator =
             explicitEuler_ ? Integrator::ExplicitEuler : Integrator::SemiImplicitEuler;
@@ -192,6 +205,7 @@ void App::handleKey(sf::Keyboard::Key key) {
         case sf::Keyboard::Num1: setScene(Scene::Plate); break;
         case sf::Keyboard::Num2: setScene(Scene::Drop); break;
         case sf::Keyboard::Num3: setScene(Scene::Stretch); break;
+        case sf::Keyboard::Num4: setScene(Scene::Sphere); break;
         case sf::Keyboard::Tab: {
             const bool show = !view_.anyInternals();
             view_.nodes = view_.structural = view_.shear = show;
@@ -334,7 +348,12 @@ void App::appendStateLines(InfoLines& lines, const Diagnostics& d) const {
                          (p.integrator == Integrator::ExplicitEuler ? u8"   ЯВНЫЙ ЭЙЛЕР!" : ""),
                      p.integrator == Integrator::ExplicitEuler ? kBad : stabColor});
 
-    if (sim_.scene() == Scene::Plate) {
+    if (sim_.scene() == Scene::Sphere) {
+        lines.push_back({u8"Шар: скорость " + num(d.sphereSpeed, 2) + u8" м/с, до тарелки " +
+                             num(d.sphereGap * 1000.0, 1) + u8" мм, точек касается: " +
+                             std::to_string(d.sphereContacts),
+                         kTextDim});
+    } else if (sim_.scene() == Scene::Plate) {
         const double acc = sim_.platform().acceleration().length();
         lines.push_back({u8"Ускорение тарелки: " + num(acc, 1) + u8" м/с² (" +
                              num(acc / cfg::kGravity, 1) + u8" g)     прилипших точек: " +
@@ -342,7 +361,9 @@ void App::appendStateLines(InfoLines& lines, const Diagnostics& d) const {
                          kTextDim});
     } else if (sim_.scene() == Scene::Drop) {
         lines.push_back({u8"Высота низа над тарелкой: " +
-                             num((d.bottomY - sim_.platform().position().y) * 1000.0, 1) + u8" мм",
+                             num((d.bottomY - sim_.platform().position().y) * 1000.0, 1) +
+                             u8" мм     столкновений точек между собой: " +
+                             std::to_string(d.selfContacts),
                          kTextDim});
     } else if (pull_) {
         const double dh = d.height - heightBeforePull_;
@@ -393,7 +414,7 @@ void App::drawEnergyPlot() {
     bg.setPosition(x0, y0);
     bg.setFillColor(kOverlayBg);
     window_.draw(bg);
-    drawLine(u8"Энергия, мДж — последние 10 с", x0 + 8.f, y0 + 4.f, 13, kText);
+    drawLine(u8"Энергия, мДж, последние 10 с", x0 + 8.f, y0 + 4.f, 13, kText);
     drawLine(u8"■ кинетическая", x0 + 8.f, y0 + h - 20.f, 12, kKineticColor);
     drawLine(u8"■ упругая", x0 + 130.f, y0 + h - 20.f, 12, kElasticColor);
     if (samples_.size() < 2) return;
@@ -416,7 +437,7 @@ void App::drawEnergyPlot() {
 }
 
 void App::drawHelp() {
-    drawLine(u8"ЛКМ по желе — тянуть · ЛКМ/ПКМ по фону — вращать · колесо — зум · "
+    drawLine(u8"ЛКМ по желе: тянуть · ЛКМ/ПКМ по фону: вращать · колесо: зум · "
              u8"←/→ толчок · ↑ подброс · R сброс · L запись CSV · K снимок",
              kPanelWidth + 14.f, kWindowHeight - 24.f, 12, kTextDim);
 }
@@ -443,7 +464,7 @@ void App::drawExplosionWarning() {
     bg.setPosition(cx - 310.f, 330.f);
     bg.setFillColor(sf::Color(120, 20, 30, 235));
     window_.draw(bg);
-    drawLine(u8"Симуляция «взорвалась» — численная неустойчивость!", cx - 290.f, 340.f, 18, kText, true);
+    drawLine(u8"Симуляция «взорвалась»: численная неустойчивость!", cx - 290.f, 340.f, 18, kText, true);
     drawLine(u8"Уменьшите шаг Δt, жёсткость k или выключите явный Эйлер, затем «Сброс».",
              cx - 290.f, 368.f, 14, kText);
 }
@@ -471,10 +492,10 @@ void App::setupDemo() {
         {0.0, [=] { setScene(Scene::Plate); setK(60); internals(false); },
          u8"Сцена 1. Желе на тарелке: k = 60 Н/м, ζ = 0,04"},
         {1.5, [this] { sim_.jolt(+1); }, u8"Резкий толчок тарелки вправо (≈ 3g)"},
-        {3.5, [this] { sim_.jolt(-1); }, u8"Толчок влево — верх отстаёт по инерции"},
+        {3.5, [this] { sim_.jolt(-1); }, u8"Толчок влево: верх отстаёт по инерции"},
         {5.5, [this] { sim_.hop(); }, u8"Подброс тарелки вверх"},
         {7.5, [=] { internals(true); },
-         u8"Внутри: 216 масс и пружины (красный — растяжение, синий — сжатие)"},
+         u8"Внутри: 216 масс и пружины (красный: растяжение, синий: сжатие)"},
         {8.0, [this] { sim_.jolt(+1); }, ""},
         {10.0, [this] { sim_.hop(); }, ""},
         {12.0, [=] { internals(false); setK(400); }, u8"Жёсткое желе k = 400 Н/м: колебания мельче и чаще"},
@@ -483,23 +504,27 @@ void App::setupDemo() {
         {15.0, [this] { sim_.jolt(+1); }, ""},
         {17.5, [=] { setK(60); }, u8"Желе можно тянуть мышью"},
         {21.0, [this] { vibration_ = true; sim_.setVibration(true, 3.4); },
-         u8"Вибрация тарелки 3,4 Гц ≈ собственная частота — резонанс"},
-        {25.0, [this] { vibration_ = false; sim_.setVibration(false, 3.4); }, u8"Вибрацию выключили — колебания затухают"},
+         u8"Вибрация тарелки 3,4 Гц ≈ собственная частота: резонанс"},
+        {25.0, [this] { vibration_ = false; sim_.setVibration(false, 3.4); }, u8"Вибрацию выключили, колебания затухают"},
         {27.0, [=] { setScene(Scene::Drop); setK(60); }, u8"Сцена 2. Падение с высоты 30 см"},
-        {30.5, [=] { setScene(Scene::Drop); setK(300); }, u8"То же падение, k = 300 Н/м — сжатие меньше"},
+        {30.5, [=] { setScene(Scene::Drop); setK(300); }, u8"То же падение, k = 300 Н/м: сжатие меньше"},
         {34.0, [=] { setScene(Scene::Stretch); setK(60); internals(true); },
          u8"Сцена 3. Низ зажат, к верху приложим силу"},
         {35.0, [this] { pullForce_ = 15.0; pull_ = true; heightBeforePull_ = sim_.diagnostics().height;
                         sim_.setPull(true, pullForce_); },
          u8"F = 15 Н вверх: пружины растянуты (красные)"},
         {38.0, [this] { pull_ = false; sim_.setPull(false, pullForce_); },
-         u8"Силу сняли — форма восстанавливается"},
+         u8"Силу сняли, форма восстанавливается"},
         {40.5, [=] { setScene(Scene::Plate); internals(false); explicitEuler_ = true;
                      sim_.params().integrator = Integrator::ExplicitEuler;
                      sim_.params().timeStep = 0.001; },
          u8"Для сравнения: явный метод Эйлера, Δt = 1 мс"},
         {41.0, [this] { sim_.jolt(+1); }, ""},
-        {45.0, [] {}, ""},
+        {45.0, [=] { explicitEuler_ = false; sim_.params().integrator = Integrator::SemiImplicitEuler;
+                     sim_.params().timeStep = cfg::kDefaultTimeStep; setScene(Scene::Sphere); setK(60); },
+         u8"Сцена 4. Шар 0,3 кг падает на желе: импульс передаётся в обе стороны"},
+        {48.5, [this] { sim_.jolt(+1); }, u8"Толчок тарелки: шар качается вместе с желе"},
+        {51.0, [] {}, ""},
     };
     demoEnd_ = demoEvents_.back().time;
 }

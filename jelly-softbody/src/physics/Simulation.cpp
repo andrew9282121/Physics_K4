@@ -5,10 +5,12 @@
 //       + Σ [k·(L − L0) + c·(Δv·n)]·n          (пружины Гука + демпфер вдоль пружины)
 //       + p·A/3                                (давление, сохраняющее объём)
 //       + внешние силы (растяжение, мышь)
+// Контакты с тарелкой, полом и шаром - на уровне скоростей, с трением Кулона.
 // Интегрирование - полуявный (симплектический, Эйлера-Кромера) метод Эйлера:
 //   v(t+Δt) = v(t) + F/m·Δt;   x(t+Δt) = x(t) + v(t+Δt)·Δt
 #include "Simulation.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -25,6 +27,7 @@ void Simulation::reset(Scene scene) {
     pullActive_ = false;
     pullDir_ = Vec3(0.0, 1.0, 0.0);
     endGrab();
+    maxSpherePenetration_ = 0.0;
 
     platform_.reset(Vec3(0.0, cfg::kPlateRestHeight, 0.0), cfg::kPlateHalfSize,
                     cfg::kPlateThickness);
@@ -43,8 +46,27 @@ void Simulation::reset(Scene scene) {
         case Scene::Stretch:
             clampBottom_ = true;
             break;
+        case Scene::Sphere:
+            params_.adhesion = true;
+            break;
     }
     body_.build(cfg::kGridN, cfg::kCubeSize, cfg::kJellyDensity, bottomCenter);
+
+    // Пары, связанные пружиной, друг с другом не сталкиваются: их держит сама пружина.
+    const std::size_t count = body_.nodes().size();
+    connected_.assign(count * count, 0);
+    for (const Spring& sp : body_.springs()) {
+        connected_[sp.a * count + sp.b] = connected_[sp.b * count + sp.a] = 1;
+    }
+    hashHead_.assign(cfg::kSelfHashSize, -1);
+    hashNext_.assign(count, -1);
+    visitStamp_.assign(count, -1);
+    selfContacts_ = totalSelfContacts_ = 0;
+
+    // Шар висит над центром желе (со смещением по X) и стоит на месте.
+    spherePos_ = bottomCenter + Vec3(sphereOffset_, cfg::kCubeSize + cfg::kSphereDropGap +
+                                                        cfg::kSphereRadius, 0.0);
+    sphereVel_ = Vec3();
 
     // Нижний слой, стоящий на тарелке, сразу закрепляем (прилипание или зажим).
     if (clampBottom_ || (params_.adhesion && scene != Scene::Drop)) {
@@ -82,10 +104,12 @@ void Simulation::step() {
     time_ += dt;
     platform_.update(time_);
     applyPins();
+    if (params_.selfCollision) handleSelfCollisions();
     handleContacts();
 
     for (const Node& node : body_.nodes()) {
-        if (!isFinite(node.x) || node.x.length() > cfg::kExplodeDistance) {
+        if (!isFinite(node.x) || node.x.length() > cfg::kExplodeDistance ||
+            (hasSphere() && !isFinite(spherePos_))) {
             exploded_ = true;
             break;
         }
@@ -178,6 +202,10 @@ void Simulation::updateAdhesion() {
 }
 
 void Simulation::integrate(double dt) {
+    if (hasSphere()) {  // шар: та же схема, на него действует только тяжесть
+        sphereVel_ += kGravityVec * dt;
+        spherePos_ += sphereVel_ * dt;
+    }
     for (Node& node : body_.nodes()) {
         if (node.pinned) continue;
         const Vec3 acc = node.f / node.mass;
@@ -199,44 +227,155 @@ void Simulation::applyPins() {
     }
 }
 
-void Simulation::handleContacts() {
-    // Контакт на уровне скоростей: убираем скорость «в поверхность»,
+void Simulation::resolveContact(Node& node, const Vec3& n, const Vec3& surfaceVel) const {
+    // Контакт на уровне скоростей: убираем скорость «в поверхность» (вдоль −n),
     // касательную уменьшаем по закону Кулона (|Δv_t| ≤ μ·Δv_n).
-    auto resolve = [&](Node& node, double surfaceY, const Vec3& surfaceVel) {
-        node.x.y = surfaceY;
-        Vec3 rel = node.v - surfaceVel;
-        if (rel.y < 0.0) {
-            const double normalImpulse = -rel.y * (1.0 + cfg::kRestitution);
-            rel.y = -cfg::kRestitution * rel.y;
-            Vec3 tangential(rel.x, 0.0, rel.z);
-            const double vt = tangential.length();
-            const double maxFriction = params_.friction * normalImpulse;
-            if (vt <= maxFriction) {
-                tangential = Vec3();  // трение покоя - не скользит
-            } else {
-                tangential *= (1.0 - maxFriction / vt);  // трение скольжения
-            }
-            rel.x = tangential.x;
-            rel.z = tangential.z;
+    Vec3 rel = node.v - surfaceVel;
+    const double vn = rel.dot(n);
+    if (vn < 0.0) {
+        const double normalImpulse = -vn * (1.0 + cfg::kRestitution);
+        Vec3 tangential = rel - n * vn;
+        const double vt = tangential.length();
+        const double maxFriction = params_.friction * normalImpulse;
+        if (vt <= maxFriction) {
+            tangential = Vec3();  // трение покоя: не скользит
+        } else {
+            tangential *= (1.0 - maxFriction / vt);  // трение скольжения
         }
-        node.v = rel + surfaceVel;
-    };
+        rel = tangential - n * (cfg::kRestitution * vn);
+    }
+    node.v = rel + surfaceVel;
+}
 
+void Simulation::handleContacts() {
+    const Vec3 up(0.0, 1.0, 0.0);
     const double plateTop = platform_.position().y;
     const double plateBottom = plateTop - platform_.thickness() - body_.cellSize();
     for (Node& node : body_.nodes()) {
         if (node.pinned) continue;
         if (platform_.coversXZ(node.x) && node.x.y < plateTop && node.x.y > plateBottom) {
-            resolve(node, plateTop, platform_.velocity());
+            node.x.y = plateTop;
+            resolveContact(node, up, platform_.velocity());
             if (params_.adhesion && !clampBottom_ && node.j == 0) {  // прилипло
                 node.pinned = true;
                 node.pinOffset = node.x - platform_.position();
                 node.v = platform_.velocity();
             }
         } else if (node.x.y < 0.0) {
-            resolve(node, 0.0, Vec3());  // пол
+            node.x.y = 0.0;
+            resolveContact(node, up, Vec3());  // пол
         }
     }
+    if (hasSphere()) handleSphereContacts();
+}
+
+void Simulation::handleSphereContacts() {
+    // 1. Шар и точки желе. Точку, попавшую внутрь, выталкиваем на поверхность шара
+    //    и гасим её скорость «в шар». Изменение импульса точки m·Δv отдаём шару
+    //    с обратным знаком (третий закон Ньютона), поэтому суммарный импульс сохраняется.
+    const double contactRadius = cfg::kSphereRadius + cfg::kSphereSkin;
+    for (Node& node : body_.nodes()) {
+        const Vec3 d = node.x - spherePos_;
+        const double dist = d.length();
+        if (dist >= contactRadius || dist < 1e-9) continue;
+        maxSpherePenetration_ = std::max(maxSpherePenetration_, contactRadius - dist);
+        const Vec3 n = d / dist;  // нормаль от центра шара к точке
+        if (node.pinned) {
+            // прилипшая точка неподвижна относительно тарелки: двигаем шар, а не её
+            spherePos_ -= n * (contactRadius - dist);
+            const double vn = (sphereVel_ - node.v).dot(n);
+            if (vn > 0.0) sphereVel_ -= n * vn;
+            continue;
+        }
+        // раздвигаем пропорционально обратным массам: лёгкая точка уходит почти целиком
+        const double wNode = 1.0 / node.mass, wBall = 1.0 / sphereMass_;
+        const double push = contactRadius - dist;
+        node.x += n * (push * wNode / (wNode + wBall));
+        spherePos_ -= n * (push * wBall / (wNode + wBall));
+        const Vec3 before = node.v;
+        resolveContact(node, n, sphereVel_);
+        sphereVel_ -= (node.v - before) * (node.mass / sphereMass_);
+    }
+
+    // 2. Шар и тарелка (или пол). Удар неупругий, по касательной трение Кулона.
+    const double R = cfg::kSphereRadius;
+    const bool overPlate = platform_.coversXZ(spherePos_);
+    const double floorY = overPlate ? platform_.position().y : 0.0;
+    if (spherePos_.y - R < floorY) {
+        spherePos_.y = floorY + R;
+        const Vec3 surfaceVel = overPlate ? platform_.velocity() : Vec3();
+        Vec3 rel = sphereVel_ - surfaceVel;
+        if (rel.y < 0.0) {
+            const double normalImpulse = -rel.y;
+            Vec3 tangential(rel.x, 0.0, rel.z);
+            const double vt = tangential.length();
+            const double maxFriction = params_.friction * normalImpulse;
+            tangential = vt <= maxFriction ? Vec3() : tangential * (1.0 - maxFriction / vt);
+            rel = tangential;
+        }
+        sphereVel_ = rel + surfaceVel;
+    }
+}
+
+void Simulation::handleSelfCollisions() {
+    // Точки, не связанные пружиной, ведут себя как шарики радиуса r/2: если подошли
+    // ближе r, раздвигаем их поровну и гасим скорость сближения (неупругий удар).
+    // Импульс пары при этом не меняется: m·Δv_a = −m·Δv_b.
+    // Чтобы не проверять все 23 000 пар, кладём точки в пространственный хеш с ячейкой r
+    // и сравниваем точку только с соседями из 27 ближайших ячеек.
+    auto& nodes = body_.nodes();
+    const int count = static_cast<int>(nodes.size());
+    const double r = cfg::kSelfCollisionRadius;
+    auto cellOf = [r](double v) { return static_cast<int>(std::floor(v / r)); };
+    auto bucket = [](int ix, int iy, int iz) {
+        const unsigned h = static_cast<unsigned>(ix) * 73856093u ^ static_cast<unsigned>(iy) * 19349663u ^
+                           static_cast<unsigned>(iz) * 83492791u;
+        return static_cast<int>(h % cfg::kSelfHashSize);
+    };
+
+    std::fill(hashHead_.begin(), hashHead_.end(), -1);
+    std::fill(visitStamp_.begin(), visitStamp_.end(), -1);
+    for (int a = 0; a < count; ++a) {
+        const Vec3& x = nodes[a].x;
+        const int b = bucket(cellOf(x.x), cellOf(x.y), cellOf(x.z));
+        hashNext_[a] = hashHead_[b];
+        hashHead_[b] = a;
+    }
+
+    selfContacts_ = 0;
+    for (int a = 0; a < count; ++a) {
+        const Vec3 xa = nodes[a].x;
+        const int cx = cellOf(xa.x), cy = cellOf(xa.y), cz = cellOf(xa.z);
+        for (int dx = -1; dx <= 1; ++dx)
+        for (int dy = -1; dy <= 1; ++dy)
+        for (int dz = -1; dz <= 1; ++dz) {
+            for (int b = hashHead_[bucket(cx + dx, cy + dy, cz + dz)]; b >= 0; b = hashNext_[b]) {
+                if (b <= a || visitStamp_[b] == a || connected(a, b)) continue;
+                visitStamp_[b] = a;  // разные ячейки могут попасть в одну корзину
+                Node& na = nodes[a];
+                Node& nb = nodes[b];
+                if (na.pinned && nb.pinned) continue;
+                const Vec3 d = nb.x - na.x;
+                const double dist = d.length();
+                if (dist >= r || dist < 1e-12) continue;
+                ++selfContacts_;
+                const Vec3 n = d / dist;  // от a к b
+                // доли сдвига: закреплённая точка не двигается, иначе поровну (массы равны)
+                const double wa = na.pinned ? 0.0 : 1.0 / na.mass;
+                const double wb = nb.pinned ? 0.0 : 1.0 / nb.mass;
+                const double push = (r - dist) / (wa + wb);
+                na.x -= n * (push * wa);
+                nb.x += n * (push * wb);
+                const double vn = (nb.v - na.v).dot(n);  // < 0: сближаются
+                if (vn < 0.0) {
+                    const double impulse = -vn / (wa + wb);
+                    na.v -= n * (impulse * wa);
+                    nb.v += n * (impulse * wb);
+                }
+            }
+        }
+    }
+    totalSelfContacts_ += selfContacts_;
 }
 
 void Simulation::beginGrab(int nodeIndex, const Vec3& target) {
@@ -276,6 +415,18 @@ Diagnostics Simulation::diagnostics() const {
     for (const Spring& s : body_.springs()) {
         const double stretch = (nodes[s.b].x - nodes[s.a].x).length() - s.restLength;
         d.elastic += 0.5 * params_.stiffness * s.stiffnessScale * stretch * stretch;
+    }
+    d.selfContacts = selfContacts_;
+    if (hasSphere()) {
+        // энергия шара входит в общий баланс
+        d.kinetic += 0.5 * sphereMass_ * sphereVel_.lengthSq();
+        d.gravity += sphereMass_ * cfg::kGravity * spherePos_.y;
+        d.sphereSpeed = sphereVel_.length();
+        d.sphereGap = spherePos_.y - cfg::kSphereRadius - platform_.position().y;
+        const double near = cfg::kSphereRadius + cfg::kSphereSkin + 1e-4;
+        for (const Node& node : nodes) {
+            if ((node.x - spherePos_).length() <= near) ++d.sphereContacts;
+        }
     }
     top = top / topCount;
     bottom = bottom / bottomCount;

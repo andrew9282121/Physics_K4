@@ -24,6 +24,7 @@ const sf::Color kSpringCompressed(40, 120, 255);
 const sf::Color kNodeFree(25, 25, 35);
 const sf::Color kNodePinned(255, 200, 40);
 const sf::Color kGrabColor(60, 220, 120);
+const Vec3 kSphereColor(0.30, 0.55, 0.85);   // синий стеклянный шар
 
 // Освещение
 const Vec3 kLightDir = Vec3(0.35, 1.0, 0.45).normalized();
@@ -40,6 +41,8 @@ constexpr double kGroundTile = 0.06;    // м
 constexpr double kShadowLift = 0.0008;  // приподнимаем тень, чтобы не «мерцала»
 constexpr double kStrainColorRange = 0.12;  // деформация 12 % - насыщенный цвет
 constexpr float kNodeSizePx = 5.0f;
+constexpr int kSphereRings = 14;     // деление шара по широте
+constexpr int kSphereSegments = 24;  // и по долготе
 
 sf::Color lerp(const sf::Color& a, const sf::Color& b, double t) {
     auto mix = [t](sf::Uint8 x, sf::Uint8 y) {
@@ -70,6 +73,46 @@ void flushTriangles(sf::RenderTarget& target, std::vector<DepthTriangle>& tris) 
     tris.clear();
 }
 
+// Треугольники шара добавляем в общий список с желе: при сортировке по глубине
+// шар правильно закрывает желе и закрывается им.
+void appendSphere(std::vector<DepthTriangle>& tris, const Simulation& sim, const Camera& cam) {
+    const Vec3 c = sim.spherePos();
+    const double R = sim.sphereRadius();
+    auto point = [&](int ring, int seg) {
+        const double theta = 3.14159265358979 * ring / kSphereRings;      // от верхнего полюса
+        const double phi = 2.0 * 3.14159265358979 * seg / kSphereSegments;
+        return Vec3(std::sin(theta) * std::cos(phi), std::cos(theta), std::sin(theta) * std::sin(phi));
+    };
+    auto shade = [&](const Vec3& n) {
+        const Vec3 toEye = (cam.eye() - (c + n * R)).normalized();
+        const double diffuse = std::max(0.0, n.dot(kLightDir));
+        const double spec = 0.7 * std::pow(std::max(0.0, n.dot((kLightDir + toEye).normalized())), 60.0);
+        const double light = kAmbient + kDiffuse * diffuse;
+        return sf::Color(toByte(kSphereColor.x * light + spec), toByte(kSphereColor.y * light + spec),
+                         toByte(kSphereColor.z * light + spec));
+    };
+    for (int r = 0; r < kSphereRings; ++r) {
+        for (int sgm = 0; sgm < kSphereSegments; ++sgm) {
+            const Vec3 n[4] = {point(r, sgm), point(r + 1, sgm), point(r + 1, sgm + 1), point(r, sgm + 1)};
+            const Vec3 mid = (n[0] + n[2]).normalized();
+            if (mid.dot(cam.eye() - (c + mid * R)) <= 0.0) continue;  // задняя сторона
+            const int idx[2][3] = {{0, 1, 2}, {0, 2, 3}};
+            for (const auto& t : idx) {
+                DepthTriangle dt;
+                double depth[3];
+                bool ok = true;
+                for (int i = 0; i < 3; ++i) {
+                    ok = ok && cam.project(c + n[t[i]] * R, dt.v[i].position, depth[i]);
+                    dt.v[i].color = shade(n[t[i]]);
+                }
+                if (!ok) continue;
+                dt.depth = (depth[0] + depth[1] + depth[2]) / 3.0;
+                tris.push_back(dt);
+            }
+        }
+    }
+}
+
 // Квадрат из 4 точек (в порядке обхода) → два треугольника в массив.
 bool appendQuad(sf::VertexArray& va, const Camera& cam, const Vec3 p[4], const sf::Color& c) {
     sf::Vector2f s[4];
@@ -92,7 +135,13 @@ void Renderer::draw(sf::RenderTarget& target, const Simulation& sim, const Camer
     if (sim.exploded()) return;  // координаты точек уже бессмысленны - желе не рисуем
     drawShadow(target, sim, camera);
     const bool ghost = options.anyInternals();
-    if (options.surface) drawJelly(target, sim, camera, ghost);
+    if (options.surface) {
+        drawJelly(target, sim, camera, ghost);
+    } else if (sim.hasSphere()) {
+        std::vector<DepthTriangle> tris;
+        appendSphere(tris, sim, camera);
+        flushTriangles(target, tris);
+    }
     drawSprings(target, sim, camera, options);
     if (options.nodes) drawNodes(target, sim, camera);
     drawGrab(target, sim, camera);
@@ -183,6 +232,26 @@ void Renderer::drawShadow(sf::RenderTarget& target, const Simulation& sim, const
         if (!ok) continue;
         for (const sf::Vector2f& point : s) va.append(sf::Vertex(point, kShadow));
     }
+    // Тень шара: круг радиуса R на тарелке или на полу под ним.
+    if (sim.hasSphere()) {
+        const Vec3 c = sim.spherePos();
+        const double y = (plate.coversXZ(c) ? plate.position().y : 0.0) + kShadowLift;
+        sf::Vector2f center, prev, cur;
+        double depth;
+        if (camera.project(Vec3(c.x, y, c.z), center, depth)) {
+            for (int i = 0; i <= kSphereSegments; ++i) {
+                const double a = 2.0 * 3.14159265358979 * i / kSphereSegments;
+                const Vec3 p(c.x + sim.sphereRadius() * std::cos(a), y, c.z + sim.sphereRadius() * std::sin(a));
+                if (!camera.project(p, cur, depth)) break;
+                if (i > 0) {
+                    va.append(sf::Vertex(center, kShadow));
+                    va.append(sf::Vertex(prev, kShadow));
+                    va.append(sf::Vertex(cur, kShadow));
+                }
+                prev = cur;
+            }
+        }
+    }
     target.draw(va);
 }
 
@@ -237,6 +306,7 @@ void Renderer::drawJelly(sf::RenderTarget& target, const Simulation& sim, const 
         dt.v[2].color = shade(t.c);
         tris.push_back(dt);
     }
+    if (sim.hasSphere()) appendSphere(tris, sim, camera);
     flushTriangles(target, tris);
 }
 
