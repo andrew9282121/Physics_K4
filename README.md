@@ -9,7 +9,7 @@
 
 ![демо](docs/demo.gif)
 
-Демо сцен 1, 2, 3: [docs/demo.mp4](docs/demo.mp4). Презентация: [docs/presentation.pdf](docs/presentation.pdf)
+Демо сцен 1, 2, 3: [docs/demo.mp4](docs/demo.mp4). Презентация: [docs/Пак_Чередниченко_Шуклин.pdf](docs/Пак_Чередниченко_Шуклин.pdf)
 
 ## Усложнения
 
